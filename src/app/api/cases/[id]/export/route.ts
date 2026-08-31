@@ -1,5 +1,5 @@
 import { loadCase } from "@/lib/store";
-import { WITNESS_KIND_LABEL, type CaseRecord } from "@/lib/types";
+import { PROVIDER_LABEL, WITNESS_KIND_LABEL, type CaseRecord } from "@/lib/types";
 
 /** 발언 본문의 제목을 3단계 낮춰 조서의 목차 구조와 겹치지 않게 한다. */
 function demote(body: string): string {
@@ -20,7 +20,7 @@ function toMarkdown(k: CaseRecord): string {
   out.push(`# 공판조서 — ${k.title}`);
   out.push(
     `- 사건번호(내부): \`${k.id}\`\n- 개정: ${new Date(k.createdAt).toLocaleString("ko-KR")}` +
-      `\n- 발언 수: ${k.statements.length}건\n- 작성: 모의법정 (Claude Agent SDK)`,
+      `\n- 발언 수: ${k.statements.length}건\n- AI 공급자: ${PROVIDER_LABEL[k.provider]}\n- 작성: 모의법정`,
   );
   out.push(`\n> 교육·연습용 모의재판 기록입니다. 실제 재판기록이나 법률자문이 아닙니다.`);
 

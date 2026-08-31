@@ -1,13 +1,13 @@
 # 모의법정 (Moot Court)
 
-판사·검사·변호인, 그리고 피고인·증인·참고인을 **각각 독립된 Claude Agent SDK 세션**으로
-돌리는 모의재판 애플리케이션.
+판사·검사·변호인, 그리고 피고인·증인·참고인을 서로 격리해 돌리는 모의재판 애플리케이션.
+사건을 접수할 때 **Claude 구독** 또는 **GPT 구독(Codex)** 을 선택할 수 있다.
 
 이 프로젝트의 전제는 하나다. **격리가 기본값이어야 한다.**
 
 여러 페르소나를 한 컨텍스트 안에서 번갈아 연기시키면, 검사가 변호인의 속내를 알고 증인이
 사건 전모를 아는 상태가 된다. 그건 재판이 아니라 한 사람의 독백이다. 여기서는 페르소나마다
-세션을 따로 두고, **한쪽의 발언이 다른 쪽에게 전달되는 것은 사용자가 버튼을 눌렀을 때뿐**이다.
+역할별 맥락을 따로 두고, **한쪽의 발언이 다른 쪽에게 전달되는 것은 사용자가 버튼을 눌렀을 때뿐**이다.
 자동으로 이어지는 공방은 없다.
 
 ---
@@ -106,12 +106,14 @@
 
 ## 빠른 시작
 
-**요구사항** — Node.js 18+ (개발은 24.x에서 함), 그리고 Claude Pro/Max 구독 또는 API 키.
+**요구사항** — Node.js 18+와 다음 중 하나.
+
+- Claude Code에 로그인된 Claude Pro/Max 구독 또는 Anthropic API 키
+- Codex 앱/CLI에 로그인된 ChatGPT 구독
 
 ```bash
 cd 2608_mootcourt
-npm install
-cp .env.example .env.local     # 대부분 그대로 두면 된다
+npm ci
 npm run dev
 ```
 
@@ -121,6 +123,10 @@ http://localhost:3000 을 연다. 홈 화면에서 **예시 사건 채우기**�
 ---
 
 ## 인증
+
+홈 화면에서 사건별 AI 공급자를 선택한다. 기존 사건의 공급자는 도중에 바뀌지 않는다.
+
+### Claude 구독
 
 **이 머신에서 Claude Code에 이미 로그인돼 있으면 추가 설정 없이 동작한다.** Agent SDK가
 번들된 Claude Code 바이너리를 띄우고, 그 바이너리가 로컬 자격증명을 그대로 사용한다.
@@ -151,13 +157,24 @@ echo 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat...' >> .env.local
 > `ANTHROPIC_API_KEY` 를 넣어 종량 과금으로 전환할 것. **코드 변경은 필요 없다** —
 > 환경변수만 바꾸면 된다.
 
+### GPT 구독 (Codex)
+
+로컬 `codex app-server`를 통해 Codex가 관리하는 ChatGPT 로그인을 사용한다. 앱은
+`~/.codex/auth.json`이나 OAuth 토큰을 읽거나 복사하지 않는다. 홈 화면에 `연결됨 · plus/pro/...`
+가 표시되면 바로 선택할 수 있다. 로그인이 없으면 **Codex에 ChatGPT 연결**을 눌러 기기 코드
+로그인을 시작한다.
+
+GPT 사건의 각 발언은 임시 읽기 전용 Codex 스레드에서 생성된다. 셸·파일·웹·커넥터는
+금지되며, 법률가에게만 설정된 읽기 전용 법령 MCP를 허용한다. 한 번에 하나의 GPT 발언만
+실행된다. 이 경로는 `127.0.0.1`/`localhost` 단일 사용자용이며 외부 배포용 인증 수단이 아니다.
+
 ---
 
 ## 사용법
 
 ### 1. 사건 접수
 
-홈 화면에서 사건명과 사건기록을 입력한다. 사건기록은 세 직역(판사·검사·변호인)에게만
+홈 화면에서 Claude 또는 GPT를 고르고 사건명과 사건기록을 입력한다. 사건기록은 세 직역(판사·검사·변호인)에게만
 전달되는 공통 입력이다. 증인은 이것을 절대 보지 못한다.
 
 ### 2. 모두진술
@@ -200,9 +217,10 @@ echo 'CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat...' >> .env.local
 
 ### 왜 세션을 나누는가
 
-Claude Agent SDK의 세션은 서로 완전히 독립이다. `resume: <sessionId>` 로 이어붙인 세션은
-자기 스레드의 기억만 갖는다. 그래서 페르소나 하나에 세션 하나를 배정하면, **오케스트레이터가
-프롬프트에 명시적으로 써 넣은 정보 외에는 아무것도 새어 들어갈 수 없다.**
+Claude 모드는 Agent SDK 세션을 역할별로 분리한다. `resume: <sessionId>` 로 이어붙인 세션은
+자기 스레드의 기억만 갖는다. GPT 모드는 매 발언마다 **ephemeral Codex 스레드**를 새로 열고,
+그 역할이 이미 들은 발언과 자기 발언만 `delivered` 커서에서 재구성한다. 구현 방식은 달라도
+**오케스트레이터가 명시적으로 넣은 정보 외에는 새어 들어갈 수 없다**는 성질은 같다.
 
 ```
 사건기록 (공통 입력)
@@ -216,7 +234,8 @@ Claude Agent SDK의 세션은 서로 완전히 독립이다. `resume: <sessionId
   └─ 참고인 B 세션      systemPrompt: 본인 진술서   ← 사건기록 안 받음
 ```
 
-세션 ID는 `CaseRecord.sessions` 에 `actorId → sessionId` 로 저장된다. 세 직역은
+Claude 세션 ID만 `CaseRecord.sessions` 에 `actorId → sessionId` 로 저장된다. GPT 스레드는
+디스크에 남지 않으며 다음 턴에는 저장된 사건기록에서 허용된 맥락을 다시 만든다. 세 직역은
 `"judge" | "prosecutor" | "defense"`, 출석자는 `"w:<witnessId>"` 를 키로 쓴다.
 
 ### 격리 메커니즘 — delivered 커서
@@ -240,7 +259,7 @@ export function pending(k: CaseRecord, actor: ActorId): Statement[] {
 
 이 설계의 결과로, "공방은 사용자 트리거로만 가능"이 **지켜야 할 규칙이 아니라 구조적
 성질**이 된다. 트리거하지 않으면 상대 발언이 프롬프트에 들어가지 않고, 프롬프트에 없으면
-세션이 알 방법 자체가 없다. 격리를 깨려면 코드를 고쳐야 한다.
+Claude 세션이나 GPT 임시 턴 모두 알 방법이 없다. 격리를 깨려면 코드를 고쳐야 한다.
 
 발언마다 그때 전달된 정보 목록이 `Statement.fedWith` 에 감사 기록으로 남는다. UI의
 "전달된 정보" 배지와 공판조서의 해당 줄이 모두 이 필드에서 나온다.
@@ -249,9 +268,9 @@ export function pending(k: CaseRecord, actor: ActorId): Statement[] {
 
 | | 사건기록 | 다른 사람의 발언 | 본인 진술서 | 법령 MCP |
 |---|:---:|:---:|:---:|:---:|
-| 판사 | ✓ | 트리거 시 전달 | — | ✓ |
-| 검사 | ✓ | 트리거 시 전달 | — | ✓ |
-| 변호인 | ✓ | 트리거 시 전달 | — | ✓ |
+| 판사 | ✓ | 트리거 시 전달 | — | Claude/GPT 선택적 |
+| 검사 | ✓ | 트리거 시 전달 | — | Claude/GPT 선택적 |
+| 변호인 | ✓ | 트리거 시 전달 | — | Claude/GPT 선택적 |
 | 피고인 (`inCourt: true`) | ✗ | ✓ 처음부터 모두 들음 | ✓ | ✗ |
 | 증인·참고인 (`inCourt: false`) | ✗ | ✗ 격리 | ✓ | ✗ |
 
@@ -267,11 +286,11 @@ k.delivered[`w:${w.id}`] = w.inCourt ? 0 : k.statements.length;
 
 ### 신문의 정보 구조
 
-신문 트리거 한 번은 **두 번의 세션 호출**이다 (`court.ts` 의 `examine()`).
+신문 트리거 한 번은 **두 번의 모델 호출**이다 (`court.ts` 의 `examine()`).
 
 **① 신문자가 질문을 만든다**
 
-받는 것: 사건기록(첫 턴만) + 아직 못 들은 발언 + `"<대상자>가 증언대에 섰습니다"`
+받는 것: 사건기록 + 이미 알고 있는 맥락 + 이번에 새로 전달된 발언 + `"<대상자>가 증언대에 섰습니다"`
 
 **받지 않는 것: 대상자의 진술서.** 이게 중요하다. 신문자가 진술서를 미리 보면 답을 알고
 묻는 셈이라 신문이 성립하지 않는다. 프롬프트에 이렇게 적혀 있다:
@@ -282,7 +301,8 @@ k.delivered[`w:${w.id}`] = w.inCourt ? 0 : k.statements.length;
 
 **② 대상자가 답한다**
 
-받는 것: 본인 진술서(systemPrompt에 내장) + 방금 그 질문. `inCourt` 면 그동안의 발언도 함께.
+받는 것: 본인 진술서 + 방금 그 질문. `inCourt` 면 그동안의 발언도 함께. Claude에서는 진술서를
+시스템 프롬프트에 넣고, Codex에서는 비신뢰 사건 자료로 구분해 전달한다.
 
 법령 MCP는 붙이지 않는다 (`withLawTools: false`). 증인은 법률가가 아니다.
 
@@ -295,8 +315,8 @@ k.delivered[`w:${w.id}`] = w.inCourt ? 0 : k.statements.length;
 
 1. **전달받지 않은 것을 지어내지 말 것.** 오케스트레이터가 아무리 격리해도, 세션이 상대
    주장을 상상해서 채워 넣으면 격리가 무의미해진다. 프롬프트 차원에서 한 번 더 못박는다.
-2. **법령·판례는 반드시 도구로 확인한 뒤 인용할 것.** 확인 못 한 근거는 인용하지 않고
-   "확인 필요"로 표기한다. 법률 도메인에서 환각은 치명적이다.
+2. **도구가 있으면 법령·판례를 확인한 뒤 인용할 것.** 법령은 `search_law`로 식별자를 얻고
+   `get_law_text`로 실제 조문을 확인한다. 도구가 꺼진 환경에서는 확실한 근거만 제한적으로 쓴다.
 3. **사건기록에 없는 사실관계를 만들지 말 것.**
 
 출석자 페르소나(`witnessPersona()`)는 별개로 만들어진다.
@@ -319,20 +339,28 @@ permissionMode: "bypassPermissions",
 maxTurns: opts.withLawTools ? 20 : 4,
 ```
 
-`tools: []` 로 Read/Write/Edit/Bash/Glob/Grep이 모두 꺼진다. 페르소나가 접근할 수 있는
-것은 명시적으로 허용한 MCP 도구뿐이다.
+Claude에서는 `tools: []` 로 Read/Write/Edit/Bash/Glob/Grep이 모두 꺼진다. 페르소나가 접근할
+수 있는 것은 명시적으로 허용한 MCP 도구뿐이다. GPT에서는 Codex 스레드를 `sandbox: "read-only"`,
+`approvalPolicy: "never"`, `ephemeral: true`로 연다. 스레드별 설정에서 사용자 전역 MCP 서버를
+끄고 법령 서버와 허용 도구만 다시 켜며, 개발자 지시에서도 같은 경계를 반복한다. 증인 차례에는
+법령 서버도 전달하지 않는다. 법령 서버의 읽기 전용 도구는 `default_tools_approval_mode: "auto"`로
+비대화형 실행을 허용한다.
+
+GPT 법률가 턴은 검색과 원문 조회가 모두 성공해야 정상 완료된다. 첫 초안이 도구를 건너뛰면 같은
+ephemeral 스레드에서 한 번 교정해 다시 작성하고, 그래도 필수 호출이 없으면 그 발언은 저장하지 않는다.
 
 `settingSources: []` 는 사용자의 `~/.claude/CLAUDE.md` 와 설정이 페르소나에 섞이는 것을
 막는다. 이걸 빼면 개인 코딩 규칙이 판사 프롬프트에 딸려 들어간다.
 
-허용되는 MCP 도구 (`court.ts` 의 `allowedTools()`):
+허용되는 MCP 도구 (`law-tools.ts` 의 `LAW_MCP_TOOLS`):
 
 | 서버 | 도구 |
 |---|---|
 | `gqai-law` | `search_law`, `get_law_text`, `search_decisions`, `get_decision_text`, `read_admin_rule`, `get_annexes`, `legal_research`, `legal_analysis` |
 | `law` | `search_law`, `get_law` |
 
-환경변수에 URL/경로가 없으면 그 서버는 아예 붙지 않고, 페르소나는 자기 지식만으로 논증한다.
+`gqai-law`는 기본 URL로 붙는다. `GQAI_LAW_MCP_URL`을 빈 값으로 명시하면 끌 수 있으며,
+`law` 서버는 `LAW_MCP_ENTRY`가 있을 때만 추가된다. 서버가 하나도 없으면 페르소나는 자기 지식만으로 논증한다.
 
 ---
 
@@ -342,6 +370,7 @@ maxTurns: opts.withLawTools ? 20 : 4,
 
 ```ts
 export type Role = "judge" | "prosecutor" | "defense";
+export type AiProvider = "claude" | "codex";
 
 /**
  * 법정에 선 사람 하나를 가리키는 식별자.
@@ -379,12 +408,13 @@ export interface Statement {
 }
 
 export interface CaseRecord {
-  schema: 2;
+  schema: 3;
   id: string;
   title: string;
   facts: string;                        // 사건기록
   createdAt: string;
-  sessions: Record<ActorId, string>;    // actorId → Agent SDK 세션 ID
+  provider: AiProvider;                 // 사건 접수 시 고정
+  sessions: Record<ActorId, string>;    // Claude actorId → Agent SDK 세션 ID
   delivered: Record<ActorId, number>;   // actorId → statements 인덱스 커서
   witnesses: Witness[];
   statements: Statement[];
@@ -392,7 +422,8 @@ export interface CaseRecord {
 ```
 
 **스키마 마이그레이션.** `migrate()` 가 `loadCase()` 안에서 자동으로 돈다. `schema` 필드가
-없는 구버전 레코드(`role` 기반)는 읽는 시점에 `actor` 기반으로 올라간다. 기존 사건을
+없는 구버전 레코드(`role` 기반)와 schema 2 레코드는 읽는 시점에 schema 3으로 올라가며
+기존 사건은 `provider: "claude"`가 된다. 기존 사건을
 다시 만들 필요가 없다.
 
 ---
@@ -406,12 +437,16 @@ src/
 │  ├─ personas.ts     여섯 종류의 시스템 프롬프트
 │  ├─ actions.ts      절차 정의 + pending() — 격리 규칙
 │  ├─ court.ts        오케스트레이터. run() / speak() / examine()
+│  ├─ codex-app-server-client.ts  Codex JSONL 클라이언트
+│  ├─ codex-local-ai.ts           구독 상태 · 안전 경계 · 오류 매핑
+│  ├─ local-request.ts            loopback Host/Origin 검증
 │  ├─ store.ts        파일 기반 사건 저장
 │  └─ sse.ts          이벤트 스트림 → SSE 응답
 └─ app/
    ├─ page.tsx                       사건 목록 · 접수
    ├─ case/[id]/page.tsx             법정 화면
    ├─ globals.css                    다크 테마 · 역할별 색상 토큰
+   ├─ api/ai/                      Codex 상태 · 연결 · 앱 로컬 연결 종료
    └─ api/cases/
       ├─ route.ts                    목록 · 접수
       └─ [id]/
@@ -435,14 +470,14 @@ src/
 ```json
 {
   "auth": { "source": "local", "how": "로컬 Claude Code 로그인" },
-  "cases": [{ "id": "...", "title": "...", "createdAt": "...", "statementCount": 8 }]
+  "cases": [{ "id": "...", "title": "...", "provider": "codex", "createdAt": "...", "statementCount": 8 }]
 }
 ```
 
 ### `POST /api/cases`
 
 ```json
-{ "title": "편의점 휴대전화 절도 사건", "facts": "피고인 김OO는 ..." }
+{ "title": "편의점 휴대전화 절도 사건", "facts": "피고인 김OO는 ...", "provider": "codex" }
 → { "id": "mtgglpo5-v40wz7" }
 ```
 
@@ -453,7 +488,7 @@ src/
 ```json
 {
   "auth": { "source": "local", "how": "로컬 Claude Code 로그인" },
-  "case": { "schema": 2, "id": "...", "statements": [...], "delivered": {...} },
+  "case": { "schema": 3, "id": "...", "provider": "codex", "statements": [...], "delivered": {...} },
   "actions": [
     {
       "id": "prosecutor:rebut",
@@ -473,6 +508,14 @@ src/
 
 `willDeliver` 와 `examinerPending` 덕분에 UI가 **누르기 전에** 무엇이 전달될지 보여줄 수 있다.
 `blockedReason` 이 `null` 이 아니면 그 버튼은 비활성이고 사유가 그대로 표시된다.
+
+### Codex 구독 API
+
+- `GET /api/ai/status` — 연결 상태, 플랜 유형, 익명화된 사용률
+- `POST /api/ai/connect` — 이미 연결됐으면 상태 반환, 아니면 기기 코드 로그인 시작
+- `POST /api/ai/disconnect` — 이 앱이 띄운 App Server 연결만 종료. Codex 전체 로그아웃은 하지 않음
+
+이 경로와 AI를 구동하는 변경 요청은 loopback Host/Origin의 동일 포트 요청만 허용한다.
 
 ### `POST /api/cases/[id]/speak`
 
@@ -542,15 +585,18 @@ SSE로 응답한다. `begin` 이 두 번 온다 — 질문, 그다음 답변.
 
 ## 환경변수
 
-`.env.example` 을 `.env.local` 로 복사해서 쓴다. Next.js가 자동으로 읽고, Agent SDK가
-띄우는 하위 프로세스가 `process.env` 를 상속한다.
+설정이 필요할 때 프로젝트 루트에 `.env.local` 을 만든다. Next.js가 자동으로 읽고,
+Claude Agent SDK와 Codex App Server 하위 프로세스가 필요한 환경변수를 상속한다.
 
 | 변수 | 기본값 | 용도 |
 |---|---|---|
 | `CLAUDE_CODE_OAUTH_TOKEN` | (없음) | `claude setup-token` 으로 발급한 구독 토큰. 개인·사내용 |
 | `ANTHROPIC_API_KEY` | (없음) | 배포용 종량 과금 |
 | `COURT_MODEL` | `claude-opus-5` | 모든 페르소나가 쓰는 모델 |
-| `GQAI_LAW_MCP_URL` | (없음) | 법령·판례 MCP (HTTP). 비우면 그 서버는 안 붙음 |
+| `CODEX_BINARY` | macOS ChatGPT 앱 또는 PATH의 `codex` | Codex 실행 파일을 직접 지정할 때 |
+| `CODEX_COURT_MODEL` | `gpt-5.6-terra` | GPT 법정 발언 모델 |
+| `CODEX_COURT_EFFORT` | `medium` | GPT 추론 강도 (`low`~`ultra`, 모델 지원 범위 내) |
+| `GQAI_LAW_MCP_URL` | `https://gqai-law-mcp.vercel.app/mcp` | 법령·판례 MCP (HTTP). 빈 값으로 명시하면 끔 |
 | `LAW_MCP_ENTRY` | (없음) | 국가법령정보 MCP의 `dist/index.js` 절대경로 (stdio) |
 | `LAW_OC` | (없음) | 위 MCP의 인증 코드 |
 
@@ -567,11 +613,12 @@ SSE로 응답한다. `begin` 이 두 번 온다 — 질문, 그다음 답변.
    └─ workspace/     세션의 cwd. 비어 있다 (tools: [] 이라 아무것도 안 씀)
 ```
 
-**세션 파일** — Agent SDK가 `cwd` 기준으로 `~/.claude/projects/<encoded-cwd>/*.jsonl` 에
+**Claude 세션 파일** — Agent SDK가 `cwd` 기준으로 `~/.claude/projects/<encoded-cwd>/*.jsonl` 에
 쌓는다. 사건마다 `workspace/` 를 따로 주는 이유가 이것이다. cwd가 같으면 사건들의 세션이
 한 디렉토리에 섞인다.
 
 `.cases/` 를 지우면 사건은 사라지지만 세션 트랜스크립트는 `~/.claude/projects/` 에 남는다.
+GPT 사건은 ephemeral 스레드를 사용하므로 모의법정용 Codex 대화 파일을 저장하지 않는다.
 
 ---
 
@@ -603,8 +650,8 @@ UI 버튼과 API는 자동으로 따라온다. `deliversPending: false` 면 그 
 
 ### MCP 서버 추가하기
 
-`src/lib/court.ts` 의 `mcpServers()` 와 `allowedTools()` 를 함께 고친다. 도구 이름은
-`mcp__<서버명>__<도구명>` 형식이어야 한다.
+`src/lib/law-tools.ts` 의 서버 설정과 `LAW_MCP_TOOLS`를 함께 고친다. 도구 이름은
+`mcp__<서버명>__<도구명>` 형식으로 Claude 기록과 Codex App Server 이벤트에 동일하게 저장된다.
 
 ### 출석자에게 도구 주기
 
@@ -618,12 +665,14 @@ UI 버튼과 API는 자동으로 따라온다. `deliversPending: false` 면 그 
 - 발언 하나에 30초~3분. 법령 검색이 여러 번 들어가면 더 걸린다. API 라우트의
   `maxDuration` 은 900초로 잡혀 있다.
 - **신문은 트리거 한 번에 세션을 두 번 호출한다.** 질문과 답변이 각각 과금된다.
-- 모든 페르소나가 같은 구독 한도를 공유한다. 트리거 기반이라 항상 순차 실행되므로
+- 모든 페르소나가 선택한 공급자의 같은 구독 한도를 공유한다. GPT는 서버에서 동시 생성을 1개로 제한한다.
   동시 호출로 한도를 터뜨릴 일은 없지만, 사건 하나를 끝까지 돌리면 토큰을 꽤 쓴다.
-- 한도가 빠듯하면 `.env.local` 의 `COURT_MODEL` 을 `claude-sonnet-5` 로 낮춘다.
+- GPT 법률가가 첫 초안에서 필수 법령 조회를 건너뛰면 같은 스레드에서 한 번 재시도하므로 모델 턴이
+  하나 더 소비될 수 있다.
+- Claude 한도가 빠듯하면 `.env.local` 의 `COURT_MODEL` 을 더 작은 Claude 모델로 낮춘다.
   판사만 opus로 남기고 싶다면 `court.ts` 의 `run()` 에서 `opts.actorKind` 에 따라
   모델을 분기하면 된다.
-- 세션은 계속 누적되므로 긴 사건은 컨텍스트가 커진다. 사건 하나가 아주 길어지면
+- Claude 세션은 계속 누적된다. GPT는 매 턴 허용된 맥락을 재구성하므로 사건이 길수록 입력이 커진다. 사건 하나가 아주 길어지면
   Agent SDK의 자동 컴팩션에 맡기거나 새 사건으로 나누는 편이 낫다.
 
 ---
@@ -632,7 +681,9 @@ UI 버튼과 API는 자동으로 따라온다. `deliversPending: false` 면 그 
 
 지금 상태는 로컬 단일 사용자용이다. 외부에 올린다면 최소한 이만큼은 바꿔야 한다.
 
-1. **인증 전환** — `ANTHROPIC_API_KEY` 로. 위 [인증](#인증) 절의 경고를 참조.
+1. **구독 브리지 제거** — GPT 구독용 Codex App Server 경로는 절대 공개 서버에 노출하지 않는다.
+   호스팅 환경에서는 OpenAI API와 서버 측 API 키, 사용자별 애플리케이션 인증을 별도로 구현한다.
+   Claude도 `ANTHROPIC_API_KEY` 로 전환한다.
 2. **저장소 교체** — `src/lib/store.ts` 를 DB로. 파일 기반이라 동시 쓰기에 안전하지 않다.
    `court.ts` 의 `run()` 이 저장 직전에 레코드를 다시 읽어 덮어쓰기를 줄이긴 하지만,
    진짜 락은 아니다.
@@ -661,8 +712,14 @@ UI 버튼과 API는 자동으로 따라온다. `deliversPending: false` 면 그 
 `profile` 이 전부다.
 
 **법령 검색을 안 한다**
-`.env.local` 의 `GQAI_LAW_MCP_URL` / `LAW_MCP_ENTRY` 가 비어 있으면 서버가 아예 안 붙는다.
-발언 카드에 "법령 검색" 줄이 없으면 이걸 먼저 본다.
+기본 HTTP 서버를 끄려고 `.env.local`에 빈 `GQAI_LAW_MCP_URL`을 명시하지 않았는지 확인한다.
+커스텀 서버라면 URL 또는 `LAW_MCP_ENTRY` 절대경로와 `LAW_OC`를 확인한다. Claude와 GPT 모두
+법률가 발언 카드에 실제 MCP 호출이 `법령 검색` 줄로 기록된다. 증인 답변에는 없는 것이 정상이다.
+
+**GPT 구독이 선택되지 않는다**
+Codex 앱 또는 CLI에서 ChatGPT 계정으로 로그인했는지 확인한다. 홈의 **Codex에 ChatGPT 연결**을
+누르거나 `codex` 실행 파일이 PATH에 없다면 `CODEX_BINARY`를 지정한다. API 키 인증은 ChatGPT
+구독 인증으로 취급하지 않는다.
 
 **한글 파일명이 깨진다**
 `filename*=UTF-8''` 를 지원하지 않는 아주 오래된 브라우저다. `format=json` 으로 받아서
@@ -673,6 +730,7 @@ UI 버튼과 API는 자동으로 따라온다. `deliversPending: false` 면 그 
 ## 알려진 제약
 
 - **파일 기반 저장.** 동시 다중 사용자에 적합하지 않다.
+- **GPT 구독 경로는 localhost 전용.** 호스팅·다중 사용자·공개 네트워크에서는 사용할 수 없다.
 - **세션은 로컬 디스크에 묶인다.** 다른 머신에서 이어받으려면 `sessionStore` 어댑터가 필요하다.
 - **되돌리기가 없다.** 발언은 append-only다. 마음에 안 드는 발언을 지우려면 `case.json` 을
   직접 고쳐야 하고, 그래도 세션의 기억에는 남는다. 되돌리려면 Agent SDK의 `forkSession` 을

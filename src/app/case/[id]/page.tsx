@@ -4,7 +4,7 @@ import Link from "next/link";
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { CaseRecord, Role, Statement, Witness, WitnessKind } from "@/lib/types";
+import { PROVIDER_LABEL, type CaseRecord, type Role, type Statement, type Witness, type WitnessKind } from "@/lib/types";
 
 type ActorKind = Role | "witness";
 
@@ -158,6 +158,7 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
             ← 사건 목록
           </Link>
           <h1 className="mt-2 text-lg font-bold leading-snug">{k.title}</h1>
+          <div className="mt-1 text-[11px] text-[var(--muted)]">{PROVIDER_LABEL[k.provider]}</div>
           <div className="mt-3 flex gap-2">
             <a
               href={`/api/cases/${id}/export?format=md`}
@@ -192,6 +193,7 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
           <ul className="space-y-3">
             {(["judge", "prosecutor", "defense"] as Role[]).map((role) => {
               const unheard = k.statements.slice(k.delivered[role] ?? 0).filter((s) => s.actor !== role);
+              const hasSpoken = k.statements.some((s) => s.actor === role);
               return (
                 <li key={role} className="text-[11.5px] leading-relaxed">
                   <div className="flex items-center gap-1.5 font-semibold">
@@ -199,9 +201,11 @@ export default function CasePage({ params }: { params: Promise<{ id: string }> }
                     {ROLE_LABEL[role]}
                   </div>
                   <div className="mt-0.5 text-[var(--muted)]">
-                    {k.sessions[role]
-                      ? `세션 ${k.sessions[role].slice(0, 8)} · 아직 못 들은 발언 ${unheard.length}건`
-                      : "아직 개정 전 — 사건기록조차 보지 않음"}
+                    {!hasSpoken
+                      ? "아직 개정 전 — 사건기록조차 보지 않음"
+                      : k.provider === "codex"
+                        ? `격리된 GPT 턴 · 아직 못 들은 발언 ${unheard.length}건`
+                        : `세션 ${k.sessions[role]?.slice(0, 8)} · 아직 못 들은 발언 ${unheard.length}건`}
                   </div>
                 </li>
               );
