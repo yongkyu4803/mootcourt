@@ -88,6 +88,8 @@ async function* run(
     codexPersona?: string;
     /** 증인은 법령을 검색하지 않는다 — 그들은 법률가가 아니다 */
     withLawTools: boolean;
+    /** GPT 법률가 발언에만 적용할 고정 Markdown 문서 목차. */
+    documentStructure?: string;
     extra?: Partial<Statement>;
   },
 ): AsyncGenerator<CourtEvent, Statement | null> {
@@ -110,6 +112,7 @@ async function* run(
         opts.codexPersona ?? opts.systemPrompt,
         opts.taskInstruction,
         opts.withLawTools,
+        opts.documentStructure,
       );
       text = result.text;
       for (const name of result.toolCalls) {
@@ -246,6 +249,7 @@ export async function* speak(caseId: string, actionId: string): AsyncGenerator<C
     fedWith,
     taskInstruction: action.instruction,
     withLawTools: true,
+    documentStructure: action.documentStructure,
   });
 
   if (result && action.deliversPending) await advance(caseId, action.role);
@@ -315,6 +319,10 @@ export async function* examine(
     taskInstruction:
       "사건 자료에 표시된 출석자를 신문하십시오. 답을 미리 안다고 가정하지 말고, 질문은 2~4개로 좁혀 번호를 매기며 논평 없이 짧고 구체적인 질문만 출력하십시오.",
     withLawTools: true,
+    documentStructure: `# ${ROLE_LABEL[examinerRole]}의 ${wName} 신문사항
+
+1. [짧고 구체적인 질문]
+2. [짧고 구체적인 질문]`,
     extra: { targetWitnessId: w.id, examinerRole },
   });
   if (!question) return;

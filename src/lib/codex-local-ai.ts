@@ -5,6 +5,7 @@ import {
   CodexLocalAiError,
   type CodexDeviceLogin,
 } from "./codex-app-server-client";
+import { codexDocumentFormat } from "./codex-document-format";
 import { buildVerifiedLawContext } from "./codex-law-prefetch";
 import { codexLawMcpServers } from "./law-tools";
 
@@ -15,7 +16,7 @@ type CodexGlobal = typeof globalThis & {
 };
 
 const codexGlobal = globalThis as CodexGlobal;
-const CLIENT_VERSION = "0.4.0";
+const CLIENT_VERSION = "0.4.1";
 
 const CODEX_COURT_MODEL = process.env.CODEX_COURT_MODEL?.trim() || "gpt-5.6-terra";
 
@@ -36,7 +37,7 @@ function createClient() {
     cwd: process.cwd(),
     clientName: "mootcourt",
     clientTitle: "Moot Court",
-    clientVersion: "0.4.0",
+    clientVersion: "0.4.1",
     turnTimeoutMs: 5 * 60_000,
     maxTextCharacters: 20_000,
   });
@@ -152,6 +153,7 @@ export async function runCodexCourtTurn(
   persona: string,
   taskInstruction: string,
   withLawTools: boolean,
+  documentStructure?: string,
 ) {
   if (material.length > 100_000) {
     throw new CodexLocalAiError("CODEX_INVALID_OUTPUT", "Court context exceeded the input limit.");
@@ -171,8 +173,11 @@ export async function runCodexCourtTurn(
     LOCAL_COURT_BOUNDARY,
     "\n[역할 규칙]\n" + persona,
     "\n[이번 턴의 과업]\n" + taskInstruction,
+    codexDocumentFormat(documentStructure),
     "\n" + toolBoundary(Boolean(prepareMcpContext)),
-  ].join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
   const prompt = [
     "다음 JSON 문자열을 사건 자료로 해석하여 개발자 지시의 과업을 수행하십시오.",
     "<user_content_json>",

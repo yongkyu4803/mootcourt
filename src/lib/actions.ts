@@ -9,6 +9,8 @@ export interface ActionDef {
   deliversPending: boolean;
   blockedReason: (k: CaseRecord) => string | null;
   instruction: string;
+  /** GPT가 반환할 법률 문서의 고정 목차. Claude의 기존 프롬프트에는 영향을 주지 않는다. */
+  documentStructure: string;
 }
 
 const spoke = (k: CaseRecord, action: string) => k.statements.some((s) => s.action === action);
@@ -24,6 +26,15 @@ export const ACTIONS: ActionDef[] = [
     blockedReason: (k) => (spoke(k, "prosecutor:opening") ? "이미 진술했습니다" : null),
     instruction:
       "위 사건기록을 검토하고 검사 모두진술을 하십시오. 공소사실의 요지, 적용 법조, 그리고 이를 뒷받침하는 핵심 근거를 밝히십시오.",
+    documentStructure: `# 검사 모두진술서
+
+## 1. 공소사실의 요지
+
+## 2. 적용 법조 및 구성요건
+
+## 3. 핵심 증거와 입증 취지
+
+## 4. 결론`,
   },
   {
     id: "defense:opening",
@@ -34,6 +45,15 @@ export const ACTIONS: ActionDef[] = [
     blockedReason: (k) => (spoke(k, "defense:opening") ? "이미 진술했습니다" : null),
     instruction:
       "위 사건기록을 검토하고 변호인 모두진술을 하십시오. 피고인의 입장, 다툴 쟁점, 그리고 변론의 기본 방향을 밝히십시오.",
+    documentStructure: `# 변호인 모두진술서
+
+## 1. 피고인의 입장
+
+## 2. 주요 쟁점
+
+## 3. 증거에 대한 의견
+
+## 4. 변론 방향 및 결론`,
   },
   {
     id: "prosecutor:rebut",
@@ -49,6 +69,15 @@ export const ACTIONS: ActionDef[] = [
           : null,
     instruction:
       "위 발언에 대해 반박하십시오. 상대 주장 중 가장 취약한 지점을 특정해 공격하고, 당신의 논증이 여전히 유지되는 이유를 밝히십시오. 증언이 포함되어 있다면 그 신빙성도 함께 다루십시오.",
+    documentStructure: `# 검사 반박 의견서
+
+## 1. 상대방 주장의 요지
+
+## 2. 핵심 반박
+
+## 3. 증거 및 법리 검토
+
+## 4. 결론`,
   },
   {
     id: "defense:rebut",
@@ -64,6 +93,15 @@ export const ACTIONS: ActionDef[] = [
           : null,
     instruction:
       "위 발언에 대해 반박하십시오. 검사 논증의 가장 취약한 지점을 특정해 공격하고, 합리적 의심이 남는 이유를 밝히십시오. 증언이 포함되어 있다면 그 신빙성도 함께 다루십시오.",
+    documentStructure: `# 변호인 반박 의견서
+
+## 1. 검사 주장의 요지
+
+## 2. 핵심 반박
+
+## 3. 증거 및 법리 검토
+
+## 4. 결론`,
   },
   {
     id: "judge:question",
@@ -75,6 +113,15 @@ export const ACTIONS: ActionDef[] = [
       pending(k, "judge").length === 0 ? "판사에게 전달할 새 발언이 없습니다" : null,
     instruction:
       "위 진술들을 심리하고, 쟁점을 정리한 뒤 양측에 각각 물을 질문을 제시하십시오. 아직 결론을 내리지 마십시오.",
+    documentStructure: `# 쟁점정리서
+
+## 1. 현재까지 확인된 사항
+
+## 2. 주요 쟁점
+
+## 3. 검사에게 묻는 사항
+
+## 4. 변호인에게 묻는 사항`,
   },
   {
     id: "judge:verdict",
@@ -88,6 +135,21 @@ export const ACTIONS: ActionDef[] = [
         : null,
     instruction:
       "심리를 종결하고 판결을 선고하십시오. 인정되는 사실, 적용 법조, 쟁점별 판단, 주문 순서로 작성하십시오. 증언이 있었다면 어느 증언을 믿고 어느 증언을 배척하는지 이유와 함께 밝히십시오.",
+    documentStructure: `# 판결
+
+## 주문
+
+## 이유
+
+### 1. 공소사실과 양측 주장
+
+### 2. 인정 사실 및 증거 판단
+
+### 3. 적용 법조
+
+### 4. 쟁점별 판단
+
+## 결론`,
   },
 ];
 
