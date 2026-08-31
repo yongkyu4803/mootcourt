@@ -1,26 +1,68 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #0b0d12;
+  --panel: #12151d;
+  --panel-2: #171b25;
+  --line: #232838;
+  --ink: #e6e8ee;
+  --muted: #8b93a7;
+  --judge: #c9a227;
+  --prosecutor: #d9534f;
+  --defense: #4a8fd4;
+  --witness: #8f7fb8;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-panel2: var(--panel-2);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-judge: var(--judge);
+  --color-prosecutor: var(--prosecutor);
+  --color-defense: var(--defense);
+  --color-witness: var(--witness);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html, body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo",
+    "Noto Sans KR", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* 발언 본문 마크다운 */
+.speech { line-height: 1.75; font-size: 0.94rem; }
+.speech h1, .speech h2, .speech h3 {
+  font-weight: 700; margin: 1.1em 0 0.45em; font-size: 1rem; color: var(--ink);
 }
+.speech p { margin: 0.65em 0; }
+.speech ul, .speech ol { margin: 0.65em 0; padding-left: 1.3em; }
+.speech ul { list-style: disc; }
+.speech ol { list-style: decimal; }
+.speech li { margin: 0.28em 0; }
+.speech strong { color: #fff; font-weight: 650; }
+.speech blockquote {
+  border-left: 2px solid var(--line); padding-left: 0.9em;
+  color: var(--muted); margin: 0.7em 0;
+}
+.speech code {
+  background: var(--panel-2); padding: 0.1em 0.35em;
+  border-radius: 4px; font-size: 0.86em;
+}
+.speech hr { border-color: var(--line); margin: 1em 0; }
+.speech table { border-collapse: collapse; margin: 0.8em 0; font-size: 0.88em; }
+.speech th, .speech td { border: 1px solid var(--line); padding: 0.4em 0.65em; }
+
+.caret::after {
+  content: "▍"; color: var(--muted);
+  animation: blink 1s steps(2, start) infinite;
+}
+@keyframes blink { to { visibility: hidden; } }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #262c3c; border-radius: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
