@@ -27,6 +27,14 @@ test("fragmented JSONL, request correlation, and text turn complete", async (t) 
   assert.deepEqual(result.successfulToolCalls, []);
 });
 
+test("concurrent first requests wait for the same initialize handshake", async (t) => {
+  const client = fakeClient();
+  t.after(() => client.stop());
+  const [first, second] = await Promise.all([client.readAccount(), client.readAccount()]);
+  assert.equal(first?.type, "chatgpt");
+  assert.equal(second?.type, "chatgpt");
+});
+
 test("captures MCP calls once and disables unrelated global MCP servers", async (t) => {
   const client = fakeClient();
   t.after(() => client.stop());
@@ -59,6 +67,46 @@ test("captures MCP calls once and disables unrelated global MCP servers", async 
     effort: "medium",
   });
   assert.equal(await client.request("test/lastThreadModel"), "gpt-test");
+});
+
+test("calls MCP directly before the model turn and injects bounded source data", async (t) => {
+  const client = fakeClient();
+  t.after(() => client.stop());
+  const result = await client.runText("사건 자료", "고정 역할 규칙", {
+    mcpServers: {
+      "gqai-law": {
+        enabled: true,
+        url: "https://law.example/mcp",
+        enabled_tools: ["search_law", "get_law_text"],
+      },
+    },
+    prepareMcpContext: async (callTool) => {
+      const search = await callTool("gqai-law", "search_law", { query: "형법" });
+      assert.match(search.text, /법령ID: 001692/);
+      const law = await callTool("gqai-law", "get_law_text", {
+        lawId: "001692",
+        jo: "제334조",
+      });
+      return JSON.stringify({ search: search.text, law: law.text });
+    },
+  });
+  assert.deepEqual(result.toolCalls, [
+    "mcp__gqai-law__search_law",
+    "mcp__gqai-law__get_law_text",
+  ]);
+  assert.deepEqual(result.successfulToolCalls, result.toolCalls);
+  assert.deepEqual(await client.request("test/directMcpCalls"), [
+    { server: "gqai-law", tool: "search_law", arguments: { query: "형법" } },
+    {
+      server: "gqai-law",
+      tool: "get_law_text",
+      arguments: { lawId: "001692", jo: "제334조" },
+    },
+  ]);
+  const prompt = await client.request("test/lastTurnPrompt");
+  assert.equal(typeof prompt, "string");
+  assert.match(prompt as string, /<mcp_source_data>/);
+  assert.match(prompt as string, /형법 제334조\(특수강도\) 검증 원문/);
 });
 
 test("retries once when required MCP calls are missing", async (t) => {

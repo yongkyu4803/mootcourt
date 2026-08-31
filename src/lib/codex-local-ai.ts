@@ -5,14 +5,17 @@ import {
   CodexLocalAiError,
   type CodexDeviceLogin,
 } from "./codex-app-server-client";
-import { allowedLawToolNames, codexLawMcpServers, type LawMcpServerName } from "./law-tools";
+import { buildVerifiedLawContext } from "./codex-law-prefetch";
+import { codexLawMcpServers } from "./law-tools";
 
 type CodexGlobal = typeof globalThis & {
   __mootcourtCodexClient?: CodexAppServerClient;
+  __mootcourtCodexClientVersion?: string;
   __mootcourtCodexShutdownHooks?: boolean;
 };
 
 const codexGlobal = globalThis as CodexGlobal;
+const CLIENT_VERSION = "0.4.0";
 
 const CODEX_COURT_MODEL = process.env.CODEX_COURT_MODEL?.trim() || "gpt-5.6-terra";
 
@@ -33,14 +36,21 @@ function createClient() {
     cwd: process.cwd(),
     clientName: "mootcourt",
     clientTitle: "Moot Court",
-    clientVersion: "0.3.0",
+    clientVersion: "0.4.0",
     turnTimeoutMs: 5 * 60_000,
     maxTextCharacters: 20_000,
   });
 }
 
 function client() {
-  codexGlobal.__mootcourtCodexClient ??= createClient();
+  if (
+    !codexGlobal.__mootcourtCodexClient ||
+    codexGlobal.__mootcourtCodexClientVersion !== CLIENT_VERSION
+  ) {
+    codexGlobal.__mootcourtCodexClient?.stop();
+    codexGlobal.__mootcourtCodexClient = createClient();
+    codexGlobal.__mootcourtCodexClientVersion = CLIENT_VERSION;
+  }
   if (!codexGlobal.__mootcourtCodexShutdownHooks) {
     codexGlobal.__mootcourtCodexShutdownHooks = true;
     const stop = () => codexGlobal.__mootcourtCodexClient?.stop();
@@ -106,6 +116,7 @@ export async function connectCodex(): Promise<
 export function disconnectCodex() {
   codexGlobal.__mootcourtCodexClient?.stop();
   codexGlobal.__mootcourtCodexClient = undefined;
+  codexGlobal.__mootcourtCodexClientVersion = undefined;
 }
 
 function safeJsonString(value: string) {
@@ -124,30 +135,16 @@ const LOCAL_COURT_BOUNDARY = `
 - 자료에 없는 사실을 만들지 말고, 출력은 한국어로 20,000자 이내여야 합니다.
 `.trim();
 
-function toolBoundary(mcpServers: Record<string, Record<string, unknown>>) {
-  const serverNames = Object.keys(mcpServers).filter(
-    (name): name is LawMcpServerName => name === "gqai-law" || name === "law",
-  );
-  if (serverNames.length === 0) {
+function toolBoundary(hasVerifiedLawSources: boolean) {
+  if (!hasVerifiedLawSources) {
     return "- 셸, 파일시스템, 브라우저, 웹 검색, MCP, 커넥터, 스킬, 이미지 생성, 협업 도구를 사용하지 마십시오.";
   }
-  const allowed = allowedLawToolNames(serverNames);
   return [
-    "[허용 도구 경계]",
-    "- 셸, 파일시스템, 브라우저, 웹 검색, 커넥터, 스킬, 이미지 생성, 협업 도구를 사용하지 마십시오.",
-    "- 아래의 읽기 전용 법령·판례 MCP 도구만 사용할 수 있습니다. 다른 MCP 서버나 도구는 절대 호출하지 마십시오.",
-    `- 허용 도구: ${allowed.join(", ")}`,
-    "- 적용 법조를 언급하기 전에는 search_law로 식별자를 찾은 뒤 get_law_text(또는 law 서버의 get_law)로 해당 조문 원문을 확인하십시오.",
-    "- 모두진술·최후변론·판결처럼 적용 법조가 핵심인 과업에서는 위 조회 절차를 최소 한 번 수행하십시오.",
+    "[법령 검증 경계]",
+    "- 어떤 도구도 직접 호출하지 마십시오.",
+    "- 앱이 읽기 전용 법령 MCP를 사전 호출하여 <mcp_source_data>에 검증 자료를 제공합니다.",
+    "- 법조문에 관한 서술은 그 검증 자료에 근거하고, 자료에 없는 조문 내용은 만들지 마십시오.",
   ].join("\n");
-}
-
-function requiredLawToolCalls(mcpServers: Record<string, Record<string, unknown>>) {
-  if (mcpServers["gqai-law"]) {
-    return ["mcp__gqai-law__search_law", "mcp__gqai-law__get_law_text"];
-  }
-  if (mcpServers.law) return ["mcp__law__search_law", "mcp__law__get_law"];
-  return [];
 }
 
 export async function runCodexCourtTurn(
@@ -160,11 +157,21 @@ export async function runCodexCourtTurn(
     throw new CodexLocalAiError("CODEX_INVALID_OUTPUT", "Court context exceeded the input limit.");
   }
   const mcpServers = withLawTools ? codexLawMcpServers() : {};
+  const prepareMcpContext = mcpServers["gqai-law"]
+    ? (callTool: Parameters<typeof buildVerifiedLawContext>[1]) =>
+        buildVerifiedLawContext(material, callTool)
+    : undefined;
+  if (withLawTools && !prepareMcpContext) {
+    throw new CodexLocalAiError(
+      "CODEX_UNAVAILABLE",
+      "GPT 법령 검증에는 gqai-law MCP 서버가 필요합니다.",
+    );
+  }
   const developerInstructions = [
     LOCAL_COURT_BOUNDARY,
     "\n[역할 규칙]\n" + persona,
     "\n[이번 턴의 과업]\n" + taskInstruction,
-    "\n" + toolBoundary(mcpServers),
+    "\n" + toolBoundary(Boolean(prepareMcpContext)),
   ].join("\n");
   const prompt = [
     "다음 JSON 문자열을 사건 자료로 해석하여 개발자 지시의 과업을 수행하십시오.",
@@ -172,16 +179,11 @@ export async function runCodexCourtTurn(
     safeJsonString(material),
     "</user_content_json>",
   ].join("\n");
-  const requiredToolCalls = requiredLawToolCalls(mcpServers);
-  const missingToolRetryPrompt = mcpServers["gqai-law"]
-    ? "이전 초안은 필수 법령 검증을 하지 않아 무효입니다. 지금 다른 작업을 하지 말고 gqai-law의 search_law로 적용 법령 식별자를 얻은 다음 get_law_text로 적용 조문 원문을 확인하십시오. 두 호출이 성공한 뒤 그 결과에 근거해 법정 발언 전체를 다시 작성하십시오."
-    : "이전 초안은 필수 법령 검증을 하지 않아 무효입니다. 지금 다른 작업을 하지 말고 law 서버의 search_law와 get_law를 차례로 호출하십시오. 두 호출이 성공한 뒤 그 결과에 근거해 법정 발언 전체를 다시 작성하십시오.";
   const result = await client().runText(prompt, developerInstructions, {
     mcpServers,
     model: CODEX_COURT_MODEL,
     effort: courtEffort(),
-    requiredToolCalls,
-    missingToolRetryPrompt,
+    prepareMcpContext,
   });
   return { text: result.text.trim(), toolCalls: result.toolCalls };
 }
